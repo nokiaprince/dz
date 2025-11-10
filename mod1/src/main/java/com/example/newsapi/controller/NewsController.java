@@ -35,3 +35,31 @@ public class NewsController {
         return newsService.getAll();
     }
 }
+
+@PostMapping
+public ResponseEntity<News> create(@RequestBody News news) {
+    News createdNews = newsService.create(news);
+    return ResponseEntity.status(HttpStatus.CREATED).body(createdNews);
+}
+
+@PutMapping
+public ResponseEntity<?> update(@RequestBody News news) {
+    News updatedNews = newsService.update(news);
+    if (updatedNews == null) {
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Новость с ID " + news.getId() + " не найдена.");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
+    }
+    return ResponseEntity.ok(updatedNews);
+}
+
+@DeleteMapping("/{id}")
+public ResponseEntity<?> deleteById(@PathVariable Long id) {
+    boolean deleted = newsService.deleteById(id);
+    if (!deleted) {
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Новость с ID " + id + " не найдена.");
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
+    }
+    return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
+}
