@@ -1,8 +1,10 @@
 package com.example.moviereviews.config;
 
-import jakarta.servlet.http.HttpServletRequest;
+import com.example.moviereviews.security.CustomUserDetails;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
@@ -13,25 +15,15 @@ public class CurrentUserProvider {
     public static final UUID DEFAULT_DEMO_USER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111"); // alice
     private static final Logger log = LoggerFactory.getLogger(CurrentUserProvider.class);
 
-    private final HttpServletRequest request;
-
-    public CurrentUserProvider(HttpServletRequest request) {
-        this.request = request;
-    }
-
     /**
-     * Reads X-User-Id header if present, otherwise falls back to demo Alice user.
-     * Replace this with Spring Security later.
+     * Reads current user id from Spring Security context.
      */
     public UUID getCurrentUserId() {
-        String header = request.getHeader("X-User-Id");
-        if (header != null && !header.isBlank()) {
-            try {
-                return UUID.fromString(header.trim());
-            } catch (IllegalArgumentException ignored) {
-                log.warn("user {} not found, used demo user", header);
-            }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof CustomUserDetails cud) {
+            return cud.getId();
         }
+        log.warn("No authenticated user found in SecurityContext");
         return DEFAULT_DEMO_USER_ID;
     }
 }
