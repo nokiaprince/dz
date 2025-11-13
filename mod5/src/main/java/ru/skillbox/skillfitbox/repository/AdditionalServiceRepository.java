@@ -4,9 +4,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 import ru.skillbox.skillfitbox.entity.AdditionalService;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -18,58 +17,33 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AdditionalServiceRepository {
 
-    private final DataSource dataSource;
+    private final JdbcTemplate jdbcTemplate;
 
-    private AdditionalService mapService(ResultSet rs) throws SQLException {
+    private final RowMapper<AdditionalService> serviceRowMapper = (rs, rowNum) -> {
         AdditionalService additionalService = new AdditionalService();
         additionalService.setId(rs.getString("id"));
         additionalService.setName(rs.getString("name"));
+        // price is NOT NULL with default 0 per migration
+        additionalService.setPrice(rs.getInt("price"));
         additionalService.setCreatedDatetime(rs.getObject("created_datetime", LocalDateTime.class));
         additionalService.setUpdatedDatetime(rs.getObject("updated_datetime", LocalDateTime.class));
         return additionalService;
-    }
+    };
 
     public AdditionalService findById(String id) {
-        String sql = "SELECT * FROM services WHERE id = ?";
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapService(rs);
-                }
-            }
-        } catch (SQLException e) {
-            throw new RuntimeException("Ошибка поиска услуги по id", e);
-        }
-        return null;
+        String sql = "SELECT id, name, price, created_datetime, updated_datetime FROM services WHERE id = ?";
+        List<AdditionalService> list = jdbcTemplate.query(sql, serviceRowMapper, id);
+        return list.isEmpty() ? null : list.get(0);
     }
 
     public List<AdditionalService> findAll() {
-        String sql = "SELECT * FROM services ORDER BY name";
-        List<AdditionalService> result = new ArrayList<>();
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                result.add(mapService(rs));
-            }
-        } catch (SQLException e) {
-            throw new RuntimeException("Ошибка получения списка услуг", e);
-        }
-        return result;
+        String sql = "SELECT id, name, price, created_datetime, updated_datetime FROM services ORDER BY name";
+        return jdbcTemplate.query(sql, serviceRowMapper);
     }
 
     public void addServiceToClient(UUID clientId, String serviceId) {
         String sql = "INSERT INTO client_services (client_id, service_id) VALUES (?, ?) ON CONFLICT (client_id, service_id) DO NOTHING";
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setObject(1, clientId);
-            ps.setString(2, serviceId);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new RuntimeException("Ошибка добавления услуги клиенту", e);
-        }
+        jdbcTemplate.update(sql, clientId, serviceId);
     }
 
     public List<String> findClientNamesByServiceId(String serviceId) {
@@ -77,18 +51,6 @@ public class AdditionalServiceRepository {
                 "FROM clients c " +
                 "INNER JOIN client_services cs ON c.id = cs.client_id " +
                 "WHERE cs.service_id = ? ORDER BY client_name";
-        List<String> names = new ArrayList<>();
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, serviceId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    names.add(rs.getString("client_name"));
-                }
-            }
-        } catch (SQLException e) {
-            throw new RuntimeException("Ошибка получения имен клиентов услуги", e);
-        }
-        return names;
+        return jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString("client_name"), serviceId);
     }
 }

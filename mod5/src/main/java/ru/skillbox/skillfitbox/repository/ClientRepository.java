@@ -9,9 +9,9 @@ import ru.skillbox.skillfitbox.entity.Trainer;
 import ru.skillbox.skillfitbox.entity.TrainerStatus;
 import ru.skillbox.skillfitbox.entity.Locker;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.jdbc.core.RowMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -26,9 +26,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ClientRepository {
 
-    private final DataSource dataSource;
+    private final JdbcTemplate jdbcTemplate;
 
-    private Client mapClient(ResultSet rs) throws SQLException {
+    private final RowMapper<Client> clientRowMapper = (rs, rowNum) -> {
         Client client = new Client();
         client.setId(UUID.fromString(rs.getString("id")));
         client.setSurname(rs.getString("surname"));
@@ -41,35 +41,29 @@ public class ClientRepository {
         client.setCreatedDatetime(rs.getObject("created_datetime", LocalDateTime.class));
         client.setUpdatedDatetime(rs.getObject("updated_datetime", LocalDateTime.class));
         return client;
-    }
+    };
 
     public Client save(Client client) {
         String sql = "INSERT INTO clients (id, surname, name, patronymic, birthday, phone, email, " +
                 "is_active, locker_id, created_datetime, updated_datetime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         UUID id = UUID.randomUUID();
         LocalDateTime now = LocalDateTime.now();
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            UUID lockerId = Optional.ofNullable(client.getLocker())
-                    .map(Locker::getId)
-                    .orElse(null);
+        UUID lockerId = Optional.ofNullable(client.getLocker())
+                .map(Locker::getId)
+                .orElse(null);
 
-            ps.setObject(1, id);
-            ps.setString(2, client.getSurname());
-            ps.setString(3, client.getName());
-            ps.setString(4, client.getPatronymic());
-            ps.setObject(5, client.getBirthday());
-            ps.setString(6, client.getPhone());
-            ps.setString(7, client.getEmail());
-            ps.setObject(8, client.getIsActive());
-            ps.setObject(9, lockerId);
-            ps.setObject(10, now);
-            ps.setObject(11, now);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            log.error("Ошибка сохранения клиента", e);
-            throw new RuntimeException("Ошибка сохранения клиента", e);
-        }
+        jdbcTemplate.update(sql,
+                id,
+                client.getSurname(),
+                client.getName(),
+                client.getPatronymic(),
+                client.getBirthday(),
+                client.getPhone(),
+                client.getEmail(),
+                client.getIsActive(),
+                lockerId,
+                now,
+                now);
         client.setId(id);
         client.setCreatedDatetime(now);
         client.setUpdatedDatetime(now);
@@ -80,76 +74,36 @@ public class ClientRepository {
         String sql = "UPDATE clients SET surname = ?, name = ?, patronymic = ?, birthday = ?, phone = ?, email = ?, " +
                 "is_active = ?, locker_id = ?, trainer_id = ?, updated_datetime = ? WHERE id = ?";
         LocalDateTime now = LocalDateTime.now();
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, client.getSurname());
-            ps.setString(2, client.getName());
-            ps.setString(3, client.getPatronymic());
-            ps.setObject(4, client.getBirthday());
-            ps.setString(5, client.getPhone());
-            ps.setString(6, client.getEmail());
-            ps.setObject(7, client.getIsActive());
-            ps.setObject(8, client.getLocker() != null ? client.getLocker().getId() : null);
-            ps.setObject(9, client.getTrainer() != null ? client.getTrainer().getId() : null);
-            ps.setObject(10, now);
-            ps.setObject(11, client.getId());
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            log.error("Ошибка обновления клиента", e);
-            throw new RuntimeException("Ошибка обновления клиента", e);
-        }
+        jdbcTemplate.update(sql,
+                client.getSurname(),
+                client.getName(),
+                client.getPatronymic(),
+                client.getBirthday(),
+                client.getPhone(),
+                client.getEmail(),
+                client.getIsActive(),
+                client.getLocker() != null ? client.getLocker().getId() : null,
+                client.getTrainer() != null ? client.getTrainer().getId() : null,
+                now,
+                client.getId());
         client.setUpdatedDatetime(now);
         return client;
     }
 
     public Client findById(UUID id) {
         String sql = "SELECT * FROM clients WHERE id = ?";
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setObject(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapClient(rs);
-                }
-            }
-        } catch (SQLException e) {
-            log.error("Ошибка поиска клиента по id", e);
-            throw new RuntimeException("Ошибка поиска клиента по id", e);
-        }
-        return null;
+        List<Client> list = jdbcTemplate.query(sql, clientRowMapper, id);
+        return list.isEmpty() ? null : list.get(0);
     }
 
     public List<Client> findAll() {
         String sql = "SELECT * FROM clients ORDER BY created_datetime DESC";
-        List<Client> result = new ArrayList<>();
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                result.add(mapClient(rs));
-            }
-        } catch (SQLException e) {
-            log.error("Ошибка получения списка клиентов", e);
-            throw new RuntimeException("Ошибка получения списка клиентов", e);
-        }
-        return result;
+        return jdbcTemplate.query(sql, clientRowMapper);
     }
 
     public List<String> findClientNamesByTrainerId(UUID trainerId) {
         String sql = "SELECT CONCAT(surname, ' ', name, ' ', COALESCE(patronymic, '')) as client_name FROM clients WHERE trainer_id = ? ORDER BY surname, name";
-        List<String> names = new ArrayList<>();
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setObject(1, trainerId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    names.add(rs.getString("client_name"));
-                }
-            }
-        } catch (SQLException e) {
-            throw new RuntimeException("Ошибка получения имен клиентов тренера", e);
-        }
-        return names;
+        return jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString("client_name"), trainerId);
     }
 
     public Client findClientDetailById(UUID id) {
@@ -173,6 +127,7 @@ public class ClientRepository {
                 
                     s.id as service_id,
                     s.name as service_name,
+                    s.price as service_price,
                     s.created_datetime as service_created_datetime,
                     s.updated_datetime as service_updated_datetime
                 FROM clients c
@@ -183,50 +138,40 @@ public class ClientRepository {
                 WHERE c.id = ?
                 ORDER BY s.name
                 """;
+        return jdbcTemplate.query(sql, (ResultSetExtractor<Client>) rs -> {
+            Client client = null;
+            List<AdditionalService> services = new ArrayList<>();
 
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setObject(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                Client client = null;
-                List<AdditionalService> services = new ArrayList<>();
+            while (rs.next()) {
+                if (client == null) {
+                    client = clientRowMapper.mapRow(rs, 0);
 
-                while (rs.next()) {
-                    if (client == null) {
-                        // Создаем основную информацию о клиенте только один раз
-                        client = mapClient(rs);
-
-                        // Заполняем информацию о тренере
-                        if (rs.getString("trainer_id") != null) {
-                            client.setTrainer(mapTrainer(rs));
-                        }
-
-                        // Заполняем информацию о шкафчике
-                        if (rs.getString("locker_id") != null) {
-                            client.setLocker(mapLocker(rs));
-                        }
+                    if (rs.getString("trainer_id") != null) {
+                        client.setTrainer(mapTrainer(rs));
                     }
 
-                    // Собираем услуги
-                    if (rs.getString("service_id") != null) {
-                        AdditionalService serviceInfo = new AdditionalService();
-                        serviceInfo.setId(rs.getString("service_id"));
-                        serviceInfo.setName(rs.getString("service_name"));
-                        serviceInfo.setCreatedDatetime(rs.getObject("service_created_datetime", LocalDateTime.class));
-                        serviceInfo.setUpdatedDatetime(rs.getObject("service_updated_datetime", LocalDateTime.class));
-                        services.add(serviceInfo);
+                    if (rs.getString("locker_id") != null) {
+                        client.setLocker(mapLocker(rs));
                     }
                 }
 
-                if (client != null) {
-                    client.setServices(services);
+                if (rs.getString("service_id") != null) {
+                    AdditionalService serviceInfo = new AdditionalService();
+                    serviceInfo.setId(rs.getString("service_id"));
+                    serviceInfo.setName(rs.getString("service_name"));
+                    serviceInfo.setPrice(rs.getInt("service_price"));
+                    serviceInfo.setCreatedDatetime(rs.getObject("service_created_datetime", LocalDateTime.class));
+                    serviceInfo.setUpdatedDatetime(rs.getObject("service_updated_datetime", LocalDateTime.class));
+                    services.add(serviceInfo);
                 }
-
-                return client;
             }
-        } catch (SQLException e) {
-            throw new RuntimeException("Ошибка получения детальной информации о клиенте", e);
-        }
+
+            if (client != null) {
+                client.setServices(services);
+            }
+
+            return client;
+        }, id);
     }
 
     private Trainer mapTrainer(ResultSet rs) throws SQLException {

@@ -6,9 +6,8 @@ import org.springframework.stereotype.Repository;
 import ru.skillbox.skillfitbox.entity.Client;
 import ru.skillbox.skillfitbox.entity.Locker;
 
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -23,16 +22,16 @@ import java.util.UUID;
 @Slf4j
 public class LockerRepository {
 
-    private final DataSource dataSource;
+    private final JdbcTemplate jdbcTemplate;
 
-    private Locker mapLocker(ResultSet rs) throws SQLException {
+    private final RowMapper<Locker> lockerRowMapper = (rs, rowNum) -> {
         Locker locker = new Locker();
         locker.setId(rs.getObject("l_id", UUID.class));
         locker.setNumber(rs.getInt("l_number"));
         locker.setCreatedDatetime(rs.getObject("l_created_datetime", LocalDateTime.class));
         locker.setUpdatedDatetime(rs.getObject("l_updated_datetime", LocalDateTime.class));
         return locker;
-    }
+    };
 
     private Client mapClient(ResultSet rs) throws SQLException {
         Client client = new Client();
@@ -50,7 +49,7 @@ public class LockerRepository {
     }
 
     private Locker mapLockerWithClient(ResultSet rs) throws SQLException {
-        Locker locker = mapLocker(rs);
+        Locker locker = lockerRowMapper.mapRow(rs, 0);
         Client client = mapClient(rs);
 
         if (client.getId() != null) {
@@ -68,19 +67,8 @@ public class LockerRepository {
                     l.updated_datetime as l_updated_datetime
                 FROM lockers l LEFT JOIN clients c ON l.client_id = c.id WHERE l.id = ?
                 """;
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setObject(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapLockerWithClient(rs);
-                }
-            }
-        } catch (SQLException e) {
-            log.error("Ошибка поиска шкафчика по id", e);
-            throw new RuntimeException("Ошибка поиска шкафчика по id", e);
-        }
-        return null;
+        List<Locker> list = jdbcTemplate.query(sql, (rs, rowNum) -> mapLockerWithClient(rs), id);
+        return list.isEmpty() ? null : list.get(0);
     }
 
     public List<Locker> findAllWithClientInfo() {
@@ -92,35 +80,14 @@ public class LockerRepository {
                     l.updated_datetime as l_updated_datetime
                 FROM lockers l LEFT JOIN clients c ON l.client_id = c.id ORDER BY l.number
                 """;
-        List<Locker> result = new ArrayList<>();
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                result.add(mapLockerWithClient(rs));
-            }
-        } catch (SQLException e) {
-            log.error("Ошибка получения списка шкафчиков", e);
-            throw new RuntimeException("Ошибка получения списка шкафчиков", e);
-        }
-        return result;
+        return jdbcTemplate.query(sql, (rs, rowNum) -> mapLockerWithClient(rs));
     }
 
     public void update(Locker locker) {
         String sql = "UPDATE lockers SET client_id = ?, updated_datetime = ? WHERE id = ?";
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            UUID clientId = Optional.ofNullable(locker.getClient())
-                    .map(Client::getId)
-                    .orElse(null);
-
-            ps.setObject(1, clientId);
-            ps.setObject(2, LocalDateTime.now());
-            ps.setObject(3, locker.getId());
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            log.error("Ошибка обновления шкафчика шкафчика", e);
-            throw new RuntimeException("Ошибка обновления шкафчика шкафчика", e);
-        }
+        UUID clientId = Optional.ofNullable(locker.getClient())
+                .map(Client::getId)
+                .orElse(null);
+        jdbcTemplate.update(sql, clientId, LocalDateTime.now(), locker.getId());
     }
 }
