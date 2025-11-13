@@ -11,6 +11,15 @@ spring:
     check-template-location: true
     content-type: text/html
 
+  datasource:
+    url: jdbc:postgresql://localhost:5432/postgres
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+
+  flyway:
+    enabled: true
+
 server:
   port: 8090
   servlet:
