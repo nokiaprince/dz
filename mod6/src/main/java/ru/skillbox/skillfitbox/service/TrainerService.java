@@ -2,13 +2,13 @@ package ru.skillbox.skillfitbox.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import ru.skillbox.skillfitbox.dto.TrainerDetailDto;
 import ru.skillbox.skillfitbox.dto.TrainerDto;
 import ru.skillbox.skillfitbox.entity.Trainer;
 import ru.skillbox.skillfitbox.entity.TrainerStatus;
 import ru.skillbox.skillfitbox.mapper.TrainerMapper;
 import ru.skillbox.skillfitbox.repository.TrainerRepository;
-import ru.skillbox.skillfitbox.repository.ClientRepository;
 
 import java.util.List;
 import java.util.UUID;
@@ -22,7 +22,6 @@ import java.util.stream.Collectors;
 public class TrainerService {
 
     private final TrainerRepository trainerRepository;
-    private final ClientRepository clientRepository;
     private final TrainerMapper trainerMapper;
 
     /**
@@ -31,6 +30,7 @@ public class TrainerService {
      * @param trainerDto данные тренера для добавления
      * @return созданный DTO тренера
      */
+    @Transactional
     public TrainerDto addTrainer(TrainerDto trainerDto) {
         Trainer trainer = trainerMapper.toEntity(trainerDto);
         Trainer savedTrainer = trainerRepository.save(trainer);
@@ -44,6 +44,7 @@ public class TrainerService {
      * @param trainerDto обновленные данные тренера
      * @return обновленный DTO тренера
      */
+    @Transactional
     public TrainerDto updateTrainer(UUID id, TrainerDto trainerDto) {
         Trainer existingTrainer = trainerRepository.findById(id);
         if (existingTrainer == null) {
@@ -63,6 +64,7 @@ public class TrainerService {
      * @param id ID тренера
      * @param status новый статус
      */
+    @Transactional
     public void changeTrainerStatus(UUID id, TrainerStatus status) {
         Trainer trainer = trainerRepository.findById(id);
         if (trainer == null) {
@@ -79,6 +81,7 @@ public class TrainerService {
      * @param id ID тренера
      * @return DTO тренера или null если не найден
      */
+    @Transactional(readOnly = true)
     public TrainerDto getTrainerById(UUID id) {
         Trainer trainer = trainerRepository.findById(id);
         if (trainer == null) {
@@ -93,15 +96,18 @@ public class TrainerService {
      * @param id ID тренера
      * @return подробный DTO тренера или null если не найден
      */
+    @Transactional(readOnly = true)
     public TrainerDetailDto getTrainerDetailById(UUID id) {
-        Trainer trainer = trainerRepository.findById(id);
+        Trainer trainer = trainerRepository.findTrainerDetailById(id);
         if (trainer == null) {
             return null;
         }
-
-        // Получаем имена клиентов для этого тренера через репозиторий клиентов
-        List<String> clientNames = clientRepository.findClientNamesByTrainerId(id);
-
+        List<String> clientNames = trainer.getClients() == null ? List.of() : trainer.getClients().stream()
+                .map(c -> String.format("%s %s %s",
+                        c.getSurname(),
+                        c.getName(),
+                        c.getPatronymic() == null ? "" : c.getPatronymic()).trim())
+                .collect(Collectors.toList());
         return trainerMapper.toDetailDto(trainer, clientNames);
     }
 
@@ -110,6 +116,7 @@ public class TrainerService {
      * 
      * @return список DTO тренеров
      */
+    @Transactional(readOnly = true)
     public List<TrainerDto> getAllTrainers() {
         List<Trainer> trainers = trainerRepository.findAll();
         return trainers.stream()
