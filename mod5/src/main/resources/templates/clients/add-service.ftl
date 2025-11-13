@@ -40,6 +40,9 @@
                                     <div class="card">
                                         <div class="card-body">
                                             <h6 class="card-title">${service.name}</h6>
+                                            <p class="mb-1">
+                                                <strong class="text-success"><i class="fas fa-ruble-sign me-1"></i>Цена:${service.price!0}₽</strong>
+                                            </p>
                                             <p class="card-text">
                                                 <small class="text-muted">ID: ${service.id}</small>
                                             </p>

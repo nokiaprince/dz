@@ -15,6 +15,9 @@
                             <h5 class="card-title">
                                 <i class="fas fa-concierge-bell me-2"></i>${service.name}
                             </h5>
+                            <p class="mb-2">
+                                <strong class="text-success">Цена: ${service.price!0}₽</strong>
+                            </p>
                             <p class="card-text">
                                 <small class="text-muted">ID: ${service.id}</small>
                             </p>
